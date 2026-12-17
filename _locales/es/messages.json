@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "Libelia – Lector de EPUB",
+    "description": "Nome da extensão"
+  },
+  "extShortName": {
+    "message": "Libelia",
+    "description": "Nome curto"
+  },
+  "extDescription": {
+    "message": "Lector de EPUB con temas, destacados, notas, lectura en voz alta, búsqueda y tarjetas de citas. Sin conexión ni recopilar datos.",
+    "description": "Descrição da extensão (até 132 caracteres)"
+  },
+  "actionTitle": {
+    "message": "Abrir Libelia",
+    "description": "Dica do ícone na barra de ferramentas"
+  }
+}

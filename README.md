@@ -1,4 +1,4 @@
-# Leitor EPUB — extensão para Chrome
+# Libelia — leitor de EPUB para Chrome e Edge
 
 Leitor de livros EPUB (2 e 3) que roda inteiro no navegador, sem dependências externas.
 
@@ -20,6 +20,13 @@ Leitor de livros EPUB (2 e 3) que roda inteiro no navegador, sem dependências e
 - **Notas de rodapé em janela flutuante:** clicar no número de uma nota mostra o texto dela numa janela sobre a página, sem perder o lugar. Funciona com notas EPUB 3 (`epub:type="noteref"`/`footnote`) e com notas no estilo antigo (número sobrescrito apontando para um arquivo de notas). "Ir para a nota" abre o local completo; Esc ou clique fora fecha
 - **Sumário** navegável e links internos do livro
 - Barra de progresso clicável para saltar para qualquer ponto
+- **Destaques e anotações:** selecione um trecho para destacar em 4 cores e escrever uma nota. A nota aparece num balão ao passar o mouse sobre o trecho e no topo da barra ao clicar nele. Os destaques ficam na aba "Destaques" do painel lateral e podem ser exportados em Markdown ou copiados
+- **Cartão para redes sociais:** transforma um trecho numa imagem no estilo das letras do Spotify (cor tirada da capa, texto grande, capa e título no topo), nos formatos Post (1080×1350), Story (1080×1920) e Quadrado. Fundos: cores (incluindo a da capa), 10 degradês prontos, cor ou degradê personalizado (2 cores e ângulo), estampas geradas pelo leitor (mármore claro e escuro, grade, montanhas, aurora e papel) ou uma imagem sua. Dá para baixar, copiar ou compartilhar
+- **Dicionário e tradução:** "Definir" abre o Wikcionário e "Traduzir" abre o Google Tradutor com o trecho selecionado, numa nova aba
+- **Leitura em voz alta:** usa as vozes do navegador, lê frase por frase com destaque e vira a página sozinha; dá para escolher voz e velocidade ou começar de um trecho selecionado
+- **Tempo restante:** estimativa do tempo para terminar o capítulo e o livro, que aprende com a sua velocidade de leitura
+- **Fontes extras:** Literata, Lora, Atkinson Hyperlegible e OpenDyslexic (para dislexia), embutidas na extensão
+- **Idiomas:** português, inglês e espanhol, escolhidos pelo seletor com o globo na barra superior. Na primeira vez, o leitor usa o idioma do navegador
 
 ## Atalhos
 
@@ -28,6 +35,7 @@ Leitor de livros EPUB (2 e 3) que roda inteiro no navegador, sem dependências e
 | → / ← , Espaço, PageDown / PageUp | Próxima / página anterior |
 | 1 / 2 / 3 | Uma página / Duas páginas / Rolagem |
 | M | Marcar / desmarcar a página |
+| L | Ouvir o livro (iniciar / pausar a leitura em voz alta) |
 | Ctrl+F ou / | Buscar no livro (Enter: próximo resultado, Shift+Enter: anterior) |
 | T | Sumário e marcadores |
 | A | Aparência |
@@ -48,6 +56,13 @@ js/zip.js          Leitor de ZIP (usa DecompressionStream nativo)
 js/epub.js         Parser de EPUB: metadados, spine, sumário, capa, capítulos
 js/storage.js      Biblioteca (IndexedDB) e preferências (chrome.storage)
 js/reader.js       Paginação, temas, navegação e interface
+js/i18n.js         Traduções da interface (pt, en, es)
+js/highlights.js   Destaques, notas, dicionário/tradução e exportação
+js/sharecard.js    Cartão de citação para redes sociais (canvas)
+js/backgrounds.js  Estampas do cartão, geradas por código
+js/tts.js          Leitura em voz alta (Web Speech API)
+fonts/             Fontes embutidas (SIL Open Font License; licenças na pasta)
+_locales/          Nome e descrição da extensão em cada idioma
 icons/             Ícones
 ```
 
@@ -55,4 +70,4 @@ A paginação usa colunas CSS dentro de um iframe: cada "página" é uma coluna 
 
 ## Licença
 
-[MIT](LICENSE)
+Código: [MIT](LICENSE). Fontes em `fonts/`: SIL Open Font License 1.1 (veja os arquivos `LICENSE-*.txt`).

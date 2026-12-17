@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // Leitor de ZIP mínimo, sem dependências: usa DecompressionStream nativo do Chrome.
 
 const SIG_EOCD = 0x06054b50;
@@ -21,14 +22,14 @@ export class ZipArchive {
     for (let i = len - 22; i >= stop; i--) {
       if (v.getUint32(i, true) === SIG_EOCD) { eocd = i; break; }
     }
-    if (eocd < 0) throw new Error('O arquivo não é um EPUB/ZIP válido.');
+    if (eocd < 0) throw new Error(t('errNotZip'));
 
     const count = v.getUint16(eocd + 10, true);
     let off = v.getUint32(eocd + 16, true);
     const utf8 = new TextDecoder('utf-8');
 
     for (let n = 0; n < count; n++) {
-      if (v.getUint32(off, true) !== SIG_CENTRAL) throw new Error('Diretório ZIP corrompido.');
+      if (v.getUint32(off, true) !== SIG_CENTRAL) throw new Error(t('errZipCorrupt'));
       const method = v.getUint16(off + 10, true);
       const csize = v.getUint32(off + 20, true);
       const usize = v.getUint32(off + 24, true);
@@ -61,9 +62,9 @@ export class ZipArchive {
 
   async bytes(path) {
     const e = this._entry(path);
-    if (!e) throw new Error(`Arquivo não encontrado no EPUB: ${path}`);
+    if (!e) throw new Error(t('errMissingFile', { path }));
     const v = this.view;
-    if (v.getUint32(e.localOff, true) !== SIG_LOCAL) throw new Error(`Entrada ZIP inválida: ${path}`);
+    if (v.getUint32(e.localOff, true) !== SIG_LOCAL) throw new Error(t('errZipEntry', { path }));
     const nameLen = v.getUint16(e.localOff + 26, true);
     const extraLen = v.getUint16(e.localOff + 28, true);
     const start = e.localOff + 30 + nameLen + extraLen;
@@ -74,7 +75,7 @@ export class ZipArchive {
       const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
       return new Uint8Array(await new Response(stream).arrayBuffer());
     }
-    throw new Error(`Método de compressão não suportado (${e.method}) em ${path}`);
+    throw new Error(t('errCompression', { method: e.method, path }));
   }
 
   async text(path) {

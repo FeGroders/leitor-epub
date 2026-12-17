@@ -1,5 +1,6 @@
 // Parser de EPUB 2/3: metadados, spine, sumário, capa e preparação dos capítulos.
 import { ZipArchive } from './zip.js';
+import { t } from './i18n.js';
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
@@ -63,14 +64,14 @@ export class Book {
   async _load() {
     const container = parseXml(await this.zip.text('META-INF/container.xml'));
     const rootfile = container && byTag(container, 'rootfile')[0];
-    if (!rootfile) throw new Error('EPUB sem META-INF/container.xml válido.');
+    if (!rootfile) throw new Error(t('errNoContainer'));
     this.opfPath = safeDecode(rootfile.getAttribute('full-path'));
 
     const opf = parseXml(await this.zip.text(this.opfPath));
-    if (!opf) throw new Error('Não foi possível ler o arquivo OPF do EPUB.');
+    if (!opf) throw new Error(t('errNoOpf'));
 
     const metadata = byTag(opf, 'metadata')[0] || opf;
-    this.title = firstText(metadata, 'title') || 'Sem título';
+    this.title = firstText(metadata, 'title') || t('untitled');
     this.author = byTag(metadata, 'creator').map((e) => e.textContent.trim()).filter(Boolean).join(', ');
     this.language = firstText(metadata, 'language');
     this.identifier = firstText(metadata, 'identifier');
@@ -97,7 +98,7 @@ export class Book {
       if (!item) continue;
       this.spine.push({ path: item.path, type: item.type, linear: ref.getAttribute('linear') !== 'no' });
     }
-    if (!this.spine.length) throw new Error('O EPUB não tem capítulos (spine vazia).');
+    if (!this.spine.length) throw new Error(t('errNoSpine'));
 
     // Pesos para cálculo de progresso global
     this.sizes = this.spine.map((s) => Math.max(1, this.zip.size(s.path)));
@@ -121,7 +122,7 @@ export class Book {
       console.warn('Falha ao ler sumário:', err);
     }
     if (!this.toc.length) {
-      this.toc = this.spine.map((s, i) => ({ label: `Seção ${i + 1}`, href: s.path, children: [] }));
+      this.toc = this.spine.map((s, i) => ({ label: t('section', { n: i + 1 }), href: s.path, children: [] }));
     }
 
     // Capa

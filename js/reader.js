@@ -1,26 +1,50 @@
 import { Book, bookId, resolvePath, isExternal } from './epub.js';
 import { library, prefs } from './storage.js';
+import { t, setLanguage, getLanguage, translatePage, locale, LANGUAGES } from './i18n.js';
+import {
+  initHighlights, setBookHighlights, applyHighlights, attachHighlightFrame, hitHighlight, openHighlight,
+  hideHlToolbar, hlToolbarOpen, highlightCss, renderHighlightList,
+} from './highlights.js';
+import { initShareCard, openShareCard, shareOpen, closeShareCard } from './sharecard.js';
+import { initTts, ttsToggle, ttsStartFrom, ttsStop, ttsOnChapter, ttsCss, ttsActive, syncBar as syncTtsBar } from './tts.js';
 
 // ===== Configuração =====
 
 const THEMES = {
-  light: { label: 'Claro', bg: '#ffffff', fg: '#1f2328', link: '#3b5bdb', selection: 'rgba(79,70,229,.25)', img: 'none' },
-  sepia: { label: 'Sépia', bg: '#f4ecd8', fg: '#5b4636', link: '#9a4a1c', selection: 'rgba(160,82,45,.25)', img: 'none' },
-  gray: { label: 'Cinza', bg: '#4a4c50', fg: '#e8e8e8', link: '#b3c3ff', selection: 'rgba(159,180,255,.3)', img: 'brightness(.9)' },
-  dark: { label: 'Escuro', bg: '#1e1f22', fg: '#d6d6d6', link: '#8ea2ff', selection: 'rgba(142,162,255,.3)', img: 'brightness(.85)' },
-  black: { label: 'Preto', bg: '#000000', fg: '#bdbdbd', link: '#8ea2ff', selection: 'rgba(142,162,255,.3)', img: 'brightness(.8)' },
+  light: { label: 'themeLight', bg: '#ffffff', fg: '#1f2328', link: '#3b5bdb', selection: 'rgba(79,70,229,.25)', img: 'none' },
+  sepia: { label: 'themeSepia', bg: '#f4ecd8', fg: '#5b4636', link: '#9a4a1c', selection: 'rgba(160,82,45,.25)', img: 'none' },
+  gray: { label: 'themeGray', bg: '#4a4c50', fg: '#e8e8e8', link: '#b3c3ff', selection: 'rgba(159,180,255,.3)', img: 'brightness(.9)' },
+  dark: { label: 'themeDark', bg: '#1e1f22', fg: '#d6d6d6', link: '#8ea2ff', selection: 'rgba(142,162,255,.3)', img: 'brightness(.85)' },
+  black: { label: 'themeBlack', bg: '#000000', fg: '#bdbdbd', link: '#8ea2ff', selection: 'rgba(142,162,255,.3)', img: 'brightness(.8)' },
 };
 
 const FONTS = {
   serif: 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif',
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  literata: '"Literata", Georgia, serif',
+  lora: '"Lora", Georgia, serif',
+  atkinson: '"Atkinson Hyperlegible", system-ui, sans-serif',
+  dyslexic: '"OpenDyslexic", system-ui, sans-serif',
 };
+
+// Fontes embutidas (pasta fonts/): declaradas também dentro do iframe do capítulo
+const EMBEDDED_FONTS = [
+  ['Literata', 'literata'], ['Lora', 'lora'],
+  ['Atkinson Hyperlegible', 'atkinson-hyperlegible'], ['OpenDyslexic', 'opendyslexic'],
+];
+const fontFaceCss = EMBEDDED_FONTS.map(([family, file]) =>
+  [['400', 'normal'], ['400', 'italic'], ['700', 'normal']].map(([w, st]) =>
+    `@font-face { font-family: "${family}"; src: url("${new URL(`../fonts/${file}-${w}-${st}.woff2`, import.meta.url)}") format("woff2"); font-weight: ${w}; font-style: ${st}; font-display: swap; }`,
+  ).join('\n')).join('\n');
+const DARK_THEMES = new Set(['gray', 'dark', 'black']);
 
 const MARGINS = { narrow: { gap: 40, padV: 24 }, normal: { gap: 80, padV: 40 }, wide: { gap: 140, padV: 56 } };
 
 const DEFAULTS = {
   theme: 'light', layout: 'single', fontSize: 100, font: 'original',
   lineHeight: 'original', margin: 'normal', justify: false,
+  lang: null, // null = idioma do navegador
+  ttsRate: 1, ttsVoice: null,
 };
 
 const SINGLE_MAX_W = 780;
@@ -48,12 +72,39 @@ const viewer = $('#viewer');
 const stage = $('#stage');
 const frame = $('#frame');
 
+// Velocidade de leitura (caracteres por minuto) para estimar o tempo restante
+const reading = { speed: 1000, last: null, lens: [], lensFor: null, timer: null, saveTimer: null };
+
+// Funções do leitor usadas pelos módulos de destaques, cartão e voz alta
+const ctx = {
+  state, frame, toast, chapterLabel, closePanels, goToPosition, displayChapter, offsetToRange,
+  isOffsetVisible, offsetPage, setPage, scrollToOffset, firstVisibleOffset,
+  settings: () => settings,
+  setSetting(key, value) { settings[key] = value; saveSettings(); },
+  async saveHighlights(list) { if (state.id) await library.update(state.id, { highlights: list }); },
+  listenFrom: (chapter, offset) => ttsStartFrom(chapter, offset),
+  async openShare({ text, chapter }) {
+    const meta = state.id ? await library.get(state.id) : null;
+    openShareCard({
+      text, title: state.book.title, author: state.book.author,
+      chapterLabel: chapterLabel(chapter), coverBlob: meta?.cover || null,
+    });
+  },
+};
+
 // ===== Inicialização =====
 
 init();
 
 async function init() {
   settings = { ...DEFAULTS, ...(await prefs.get('settings', {})) };
+  setLanguage(settings.lang);
+  translatePage();
+  buildLanguageSelect();
+  reading.speed = (await prefs.get('readingSpeed', 0)) || reading.speed;
+  initHighlights(ctx);
+  initShareCard(ctx);
+  initTts(ctx);
   applyUiTheme();
   buildThemeSwatches();
   syncSettingsUi();
@@ -74,6 +125,8 @@ let coverUrls = [];
 
 async function showLibrary() {
   await saveProgressNow();
+  ttsStop();
+  hideHlToolbar();
   state.ready = false;
   state.renderToken++;
   closePanels();
@@ -82,7 +135,7 @@ async function showLibrary() {
   state.id = null;
   history.replaceState(null, '', location.pathname);
   document.body.classList.remove('has-book');
-  document.title = 'Leitor EPUB';
+  document.title = t('appName');
   viewer.hidden = true;
   $('#statusbar').hidden = true;
   $('#library').hidden = false;
@@ -118,25 +171,25 @@ async function showLibrary() {
 
     const meta = document.createElement('div');
     meta.className = 'book-meta';
-    const t = document.createElement('div');
-    t.className = 't';
-    t.textContent = b.title;
+    const ti = document.createElement('div');
+    ti.className = 't';
+    ti.textContent = b.title;
     const a = document.createElement('div');
     a.className = 'a';
     const pct = Math.round((b.progress?.percent || 0) * 100);
-    a.textContent = [b.author, pct ? `${pct}%` : 'Não iniciado'].filter(Boolean).join(' · ');
+    a.textContent = [b.author, pct ? `${pct}%` : t('notStarted')].filter(Boolean).join(' · ');
     const bar = document.createElement('div');
     bar.className = 'book-bar';
     bar.innerHTML = `<div style="width:${pct}%"></div>`;
-    meta.append(t, a, bar);
+    meta.append(ti, a, bar);
 
     const remove = document.createElement('button');
     remove.className = 'book-remove';
-    remove.title = 'Remover da biblioteca';
+    remove.title = t('removeFromLibrary');
     remove.textContent = '×';
     remove.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!confirm(`Remover "${b.title}" da biblioteca?`)) return;
+      if (!confirm(t('confirmRemove', { title: b.title }))) return;
       await library.remove(b.id);
       showLibrary();
     });
@@ -150,7 +203,7 @@ async function showLibrary() {
 async function openFile(file) {
   if (!file) return;
   if (!/\.epub$/i.test(file.name) && file.type !== 'application/epub+zip') {
-    toast('Escolha um arquivo .epub');
+    toast(t('chooseEpub'));
     return;
   }
   setLoading(true, true);
@@ -170,7 +223,7 @@ async function openFile(file) {
     await openBook(book, meta);
   } catch (err) {
     console.error(err);
-    toast('Não foi possível abrir o livro: ' + err.message);
+    toast(t('openFailed', { msg: err.message }));
     setLoading(false);
     if (!state.book) showLibrary();
   }
@@ -180,12 +233,12 @@ async function openFromLibrary(id) {
   setLoading(true, true);
   try {
     const [meta, buffer] = await Promise.all([library.get(id), library.getFile(id)]);
-    if (!meta || !buffer) throw new Error('livro não encontrado na biblioteca');
+    if (!meta || !buffer) throw new Error(t('notInLibrary'));
     const book = await Book.open(buffer);
     await openBook(book, meta);
   } catch (err) {
     console.error(err);
-    toast('Não foi possível abrir o livro: ' + err.message);
+    toast(t('openFailed', { msg: err.message }));
     setLoading(false);
     showLibrary();
   }
@@ -193,6 +246,8 @@ async function openFromLibrary(id) {
 
 async function openBook(book, meta) {
   if (state.book && state.book !== book) state.book.destroy();
+  ttsStop();
+  hideHlToolbar();
   state.book = book;
   state.id = meta.id;
   state.ready = false;
@@ -212,7 +267,10 @@ async function openBook(book, meta) {
   buildToc();
   state.bookmarks = meta.bookmarks || [];
   renderBookmarks();
+  setBookHighlights(meta.highlights);
   resetSearch();
+  reading.last = null;
+  measureChapterLengths(book);
 
   const p = meta.progress;
   const chapter = p && p.chapter < book.spine.length ? p.chapter : 0;
@@ -226,6 +284,7 @@ async function displayChapter(index, opts = {}) {
   if (!book || index < 0 || index >= book.spine.length) return;
   const token = ++state.renderToken;
   hideNote();
+  hideHlToolbar();
   const slow = setTimeout(() => setLoading(true), 150);
   try {
     const ch = await book.prepareChapter(index);
@@ -235,11 +294,13 @@ async function displayChapter(index, opts = {}) {
     state.chapter = index;
     await layout(opts);
     applySearchHighlights();
+    applyHighlights();
+    ttsOnChapter();
     // Pré-carrega o próximo capítulo
     if (index + 1 < book.spine.length) book.prepareChapter(index + 1).catch(() => {});
   } catch (err) {
     console.error(err);
-    toast('Erro ao carregar o capítulo: ' + err.message);
+    toast(t('chapterFailed', { msg: err.message }));
   } finally {
     clearTimeout(slow);
     if (token === state.renderToken) setLoading(false);
@@ -333,8 +394,10 @@ async function layout(opts = {}) {
 function frameCss({ mode, W, H, gap, padV }) {
   const t = THEMES[settings.theme] || THEMES.light;
   const lines = [];
+  // @namespace precisa vir antes de qualquer outra regra (inclusive @font-face)
   lines.push(`
     @namespace epub "http://www.idpf.org/2007/ops";
+    ${fontFaceCss}
     /* Notas de rodapé inline ficam ocultas: são exibidas na janela flutuante */
     aside[epub|type~="footnote"], aside[epub\\:type~="footnote"], aside[role~="doc-footnote"] { display: none !important; }
     html { font-size: ${settings.fontSize}% !important; background: transparent !important; color: ${t.fg} !important; }
@@ -345,6 +408,8 @@ function frameCss({ mode, W, H, gap, padV }) {
     ::selection { background: ${t.selection}; }
     ::highlight(epub-search) { background-color: rgba(255, 196, 0, .35); }
     ::highlight(epub-search-current) { background-color: rgba(255, 140, 0, .7); color: #000; }
+    ${highlightCss(DARK_THEMES.has(settings.theme))}
+    ${ttsCss(DARK_THEMES.has(settings.theme))}
     img, svg, video { max-width: 100% !important; filter: ${t.img}; }
     img { height: auto; }
     pre { white-space: pre-wrap !important; }
@@ -414,7 +479,7 @@ function computePages() {
 function setPage(p) {
   const doc = frame.contentDocument;
   const page = Math.max(0, Math.min(state.pages - 1, p));
-  if (page !== state.page) hideNote();
+  if (page !== state.page) { hideNote(); hideHlToolbar(); }
   state.page = page;
   if (doc) doc.scrollingElement.scrollLeft = state.page * state.W;
   updateStatus();
@@ -703,13 +768,13 @@ function updateStatus() {
 
   let pageText;
   if (state.mode === 'scroll') {
-    pageText = `Capítulo ${state.chapter + 1} de ${state.book.spine.length}`;
+    pageText = t('chapterOf', { x: state.chapter + 1, y: state.book.spine.length });
   } else if (state.mode === 'double') {
     const left = state.page * 2 + 1;
     const right = Math.min(left + 1, state.columns);
-    pageText = left === right ? `Pág. ${left} de ${state.columns}` : `Págs. ${left}–${right} de ${state.columns}`;
+    pageText = left === right ? t('pageOf', { x: left, y: state.columns }) : t('pagesOf', { x: left, y: right, z: state.columns });
   } else {
-    pageText = `Pág. ${state.page + 1} de ${state.pages}`;
+    pageText = t('pageOf', { x: state.page + 1, y: state.pages });
   }
   $('#loc-page').textContent = `${pageText} · ${Math.round(pct * 100)}%`;
 
@@ -719,6 +784,7 @@ function updateStatus() {
   $('#btn-next').disabled = atEnd;
   highlightToc();
   updateBookmarkButton();
+  scheduleReadingTime();
 }
 
 let saveTimer = null;
@@ -810,6 +876,7 @@ function showTab(name) {
   document.querySelectorAll('#toc-panel .tabs button').forEach((b) =>
     b.classList.toggle('active', b.dataset.tab === name));
   $('#toc-list').hidden = name !== 'toc';
+  $('#highlight-list').hidden = name !== 'highlights';
   $('#bookmark-list').hidden = name !== 'bookmarks';
 }
 
@@ -980,7 +1047,8 @@ function updateBookmarkButton() {
   const btn = $('#btn-bookmark');
   btn.classList.toggle('active', !!bm);
   btn.setAttribute('aria-pressed', String(!!bm));
-  btn.title = bm ? 'Remover marcador desta página (M)' : 'Marcar esta página (M)';
+  btn.title = (bm ? t('bookmarkRemove') : t('bookmarkAdd')) + ' (M)';
+  btn.setAttribute('aria-label', bm ? t('bookmarkRemove') : t('bookmarkAdd'));
   $('#bookmark-ribbon').hidden = !bm;
 }
 
@@ -989,7 +1057,7 @@ async function toggleBookmark() {
   const existing = currentBookmark();
   if (existing) {
     state.bookmarks = state.bookmarks.filter((b) => b !== existing);
-    toast('Marcador removido');
+    toast(t('bookmarkRemoved'));
   } else {
     const doc = frame.contentDocument;
     const offset = firstVisibleOffset();
@@ -1001,7 +1069,7 @@ async function toggleBookmark() {
       percent: overallPercent(),
       createdAt: Date.now(),
     });
-    toast('Página marcada');
+    toast(t('pageMarked'));
   }
   await persistBookmarks();
 }
@@ -1020,11 +1088,11 @@ function renderBookmarks() {
   if (!state.bookmarks.length) {
     const empty = document.createElement('div');
     empty.className = 'empty';
-    empty.textContent = 'Nenhum marcador ainda. Use o botão de marcador na barra superior ou a tecla M para marcar a página atual.';
+    empty.textContent = t('noBookmarks');
     list.append(empty);
     return;
   }
-  const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const fmt = new Intl.DateTimeFormat(locale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   for (const bm of state.bookmarks) {
     const item = document.createElement('div');
     item.className = 'bm-item';
@@ -1039,8 +1107,8 @@ function renderBookmarks() {
     dt.textContent = fmt.format(bm.createdAt);
     const del = document.createElement('button');
     del.className = 'bm-del';
-    del.title = 'Excluir marcador';
-    del.setAttribute('aria-label', 'Excluir marcador');
+    del.title = t('deleteBookmark');
+    del.setAttribute('aria-label', t('deleteBookmark'));
     del.textContent = '×';
     del.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1113,7 +1181,7 @@ function resetSearch() {
   search.current = -1;
   $('#search-input').value = '';
   $('#search-results').textContent = '';
-  $('#search-status').textContent = 'Digite pelo menos 2 letras. Enter vai para o próximo resultado.';
+  $('#search-status').textContent = t('searchHint');
   closeSearch();
 }
 
@@ -1130,11 +1198,11 @@ async function runSearch(query) {
 
   const q = fold(query.trim());
   if (q.length < 2) {
-    status.textContent = 'Digite pelo menos 2 letras. Enter vai para o próximo resultado.';
+    status.textContent = t('searchHint');
     return;
   }
   const re = new RegExp(q.split(/\s+/).map(escapeRe).join('\\s+'), 'g');
-  status.textContent = 'Buscando…';
+  status.textContent = t('searching');
 
   for (let i = 0; i < book.spine.length && search.results.length < SEARCH_MAX; i++) {
     const text = await book.chapterText(i);
@@ -1159,13 +1227,13 @@ async function runSearch(query) {
       container.append(r.el);
       search.results.push(r);
     }
-    status.textContent = `Buscando… ${search.results.length} resultado(s)`;
+    status.textContent = t('searchingCount', { n: search.results.length });
   }
 
   const n = search.results.length;
-  status.textContent = n === 0 ? 'Nenhum resultado.'
-    : n >= SEARCH_MAX ? `Mostrando os primeiros ${SEARCH_MAX} resultados.`
-    : `${n} resultado${n > 1 ? 's' : ''}.`;
+  status.textContent = n === 0 ? t('noResults')
+    : n >= SEARCH_MAX ? t('firstResults', { n: SEARCH_MAX })
+    : n === 1 ? t('resultsOne') : t('resultsMany', { n });
   applySearchHighlights();
 }
 
@@ -1192,7 +1260,7 @@ async function goToResult(i) {
   const r = search.results[i];
   r.el.classList.add('current');
   r.el.scrollIntoView({ block: 'nearest' });
-  $('#search-status').textContent = `Resultado ${i + 1} de ${n}${n >= SEARCH_MAX ? '+' : ''}`;
+  $('#search-status').textContent = t('resultOf', { i: i + 1, n: n + (n >= SEARCH_MAX ? '+' : '') });
   await goToPosition(r.chapter, r.offset);
   applySearchHighlights();
 }
@@ -1220,16 +1288,106 @@ function applyUiTheme() {
   document.documentElement.dataset.theme = settings.theme;
 }
 
+// ===== Idioma =====
+
+function buildLanguageSelect() {
+  const btn = $('#lang-btn');
+  const menu = $('#lang-menu');
+  const list = $('#lang-options');
+  const check = '<svg class="check" viewBox="0 0 24 24"><path d="M9.5 16.2 5.3 12l-1.4 1.4 5.6 5.6 11-11-1.4-1.4z"/></svg>';
+  for (const l of LANGUAGES) {
+    const o = document.createElement('button');
+    o.className = 'lang-option';
+    o.type = 'button';
+    o.setAttribute('role', 'option');
+    o.dataset.lang = l.code;
+    o.innerHTML = `<span class="code">${l.code.toUpperCase()}</span><span class="name"></span>${check}`;
+    o.querySelector('.name').textContent = l.name;
+    o.addEventListener('click', () => { changeLanguage(l.code); closeLangMenu(true); });
+    list.append(o);
+  }
+  syncLanguageUi();
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (menu.hidden) openLangMenu(); else closeLangMenu();
+  });
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); openLangMenu(); }
+  });
+  menu.addEventListener('keydown', (e) => {
+    const opts = [...list.children];
+    const i = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') opts[(i + 1) % opts.length].focus();
+    else if (e.key === 'ArrowUp') opts[(i - 1 + opts.length) % opts.length].focus();
+    else if (e.key === 'Home') opts[0].focus();
+    else if (e.key === 'End') opts[opts.length - 1].focus();
+    else if (e.key === 'Escape' || e.key === 'Tab') { closeLangMenu(e.key === 'Escape'); if (e.key === 'Tab') return; }
+    else if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.key !== 'Enter' && e.key !== ' ') e.preventDefault();
+    e.stopPropagation();
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.lang-picker')) closeLangMenu(); });
+  window.addEventListener('blur', () => closeLangMenu()); // clique dentro do livro (iframe)
+}
+
+function openLangMenu() {
+  closePanels();
+  $('#lang-menu').hidden = false;
+  $('#lang-btn').setAttribute('aria-expanded', 'true');
+  const cur = $(`.lang-option[data-lang="${getLanguage()}"]`);
+  (cur || $('.lang-option')).focus();
+}
+
+function closeLangMenu(focusButton = false) {
+  if ($('#lang-menu').hidden) return;
+  $('#lang-menu').hidden = true;
+  $('#lang-btn').setAttribute('aria-expanded', 'false');
+  if (focusButton) $('#lang-btn').focus();
+}
+
+function syncLanguageUi() {
+  const code = getLanguage();
+  $('#lang-current').textContent = code.toUpperCase();
+  document.querySelectorAll('.lang-option').forEach((o) => o.setAttribute('aria-selected', String(o.dataset.lang === code)));
+}
+
+function changeLanguage(code) {
+  settings.lang = code;
+  saveSettings();
+  setLanguage(code);
+  syncLanguageUi();
+  translatePage();
+  document.querySelectorAll('.theme-swatch').forEach((b) => {
+    const label = t(THEMES[b.dataset.theme].label);
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  });
+  syncLayoutButtons();
+  if (state.book) {
+    updateStatus();
+    renderBookmarks();
+    renderHighlightList();
+    hideHlToolbar();
+    if (ttsActive()) syncTtsBar();
+    if (search.query) runSearch(search.query);
+    else $('#search-status').textContent = t('searchHint');
+  } else {
+    document.title = t('appName');
+    if (!$('#library').hidden) showLibrary();
+  }
+}
+
 function buildThemeSwatches() {
   const list = $('#theme-list');
-  for (const [key, t] of Object.entries(THEMES)) {
+  for (const [key, th] of Object.entries(THEMES)) {
     const b = document.createElement('button');
     b.className = 'theme-swatch';
     b.dataset.theme = key;
-    b.title = t.label;
-    b.setAttribute('aria-label', t.label);
-    b.style.background = t.bg;
-    b.style.color = t.fg;
+    b.title = t(th.label);
+    b.setAttribute('aria-label', t(th.label));
+    b.style.background = th.bg;
+    b.style.color = th.fg;
     b.textContent = 'Aa';
     b.addEventListener('click', () => updateSetting('theme', key));
     list.append(b);
@@ -1254,7 +1412,7 @@ function syncLayoutButtons() {
     b.classList.toggle('forced-off', forced && b.dataset.layout === 'double');
   });
   const dbl = $('#layout-switch [data-layout="double"]');
-  dbl.title = forced ? 'Duas páginas (janela estreita demais — aumente a janela)' : 'Duas páginas (2)';
+  dbl.title = forced ? t('doubleForced') : t('double') + ' (2)';
 }
 
 function updateSetting(key, value) {
@@ -1290,6 +1448,7 @@ function bindUi() {
 
   // Marcadores
   $('#btn-bookmark').addEventListener('click', toggleBookmark);
+  $('#btn-tts').addEventListener('click', () => (ttsActive() ? ttsStop() : ttsToggle()));
 
   // Busca
   $('#btn-search').addEventListener('click', () => (searchOpen() ? closeSearch() : openSearch()));
@@ -1404,6 +1563,7 @@ function bindUi() {
 function attachFrameListeners(doc) {
   doc.addEventListener('keydown', onKey);
   doc.addEventListener('wheel', onWheel, { passive: false });
+  attachHighlightFrame(doc);
   doc.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (a) {
@@ -1413,9 +1573,12 @@ function attachFrameListeners(doc) {
     }
     if (noteOpen()) { hideNote(); return; }
     if (anyPanelOpen()) { closePanels(); return; }
-    if (state.mode === 'scroll') return;
     const sel = doc.getSelection();
     if (sel && !sel.isCollapsed) return;
+    const hl = hitHighlight(doc, e.clientX, e.clientY);
+    if (hl) { openHighlight(hl); return; }
+    if (hlToolbarOpen()) { hideHlToolbar(); return; }
+    if (state.mode === 'scroll') return;
     const x = e.clientX / state.W;
     if (x < 0.3) prev();
     else if (x > 0.7) next();
@@ -1455,18 +1618,21 @@ function onKey(e) {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target && e.target.closest && e.target.closest('#note-popup')) return;
+  if (shareOpen()) { if (e.key === 'Escape') closeShareCard(); return; }
+  if (e.target && e.target.closest && e.target.closest('#note-popup, #hl-toolbar, #tts-bar')) return;
   const tag = (e.target && e.target.tagName) || '';
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && e.target.type !== 'checkbox') return;
 
   if (e.key === 'Escape') {
-    if (noteOpen()) { hideNote(); e.preventDefault(); }
+    if (hlToolbarOpen()) { hideHlToolbar(); e.preventDefault(); }
+    else if (noteOpen()) { hideNote(); e.preventDefault(); }
     else if (anyPanelOpen()) { closePanels(); e.preventDefault(); }
     else if (searchOpen()) { closeSearch(); e.preventDefault(); }
     return;
   }
   if (e.key === '/' && state.book) { e.preventDefault(); openSearch(); return; }
   if ((e.key === 'm' || e.key === 'M') && state.book) { toggleBookmark(); return; }
+  if ((e.key === 'l' || e.key === 'L') && state.book && !viewer.hidden) { ttsToggle(); return; }
   if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); return; }
   if (!state.book) return;
 
@@ -1507,6 +1673,78 @@ function jumpToPercent(p) {
   } else {
     displayChapter(ch, { fraction });
   }
+}
+
+// ===== Tempo restante =====
+
+/** Mede, em segundo plano, o tamanho do texto de cada capítulo. */
+async function measureChapterLengths(book) {
+  reading.lens = new Array(book.spine.length).fill(null);
+  reading.lensFor = book;
+  for (let i = 0; i < book.spine.length; i++) {
+    if (reading.lensFor !== book) return;
+    try { reading.lens[i] = (await book.chapterText(i)).length; } catch { reading.lens[i] = 0; }
+    await sleep(15);
+  }
+  if (reading.lensFor === book) updateReadingTime();
+}
+
+function chapterLength(i) {
+  if (reading.lens[i] != null) return reading.lens[i];
+  // Estimativa pelo tamanho do arquivo enquanto o texto não foi medido
+  const b = state.book;
+  let chars = 0;
+  let bytes = 0;
+  reading.lens.forEach((n, k) => { if (n != null) { chars += n; bytes += b.sizes[k]; } });
+  return Math.round(b.sizes[i] * (bytes ? chars / bytes : 0.5));
+}
+
+function scheduleReadingTime() {
+  clearTimeout(reading.timer);
+  reading.timer = setTimeout(updateReadingTime, 350);
+}
+
+function updateReadingTime() {
+  const el = $('#loc-time');
+  const doc = frame.contentDocument;
+  if (!state.book || !state.ready || !doc || !doc.body) { el.textContent = ''; return; }
+  const offset = firstVisibleOffset();
+  const total = textIndex(doc).total;
+  const now = Date.now();
+
+  // Aprende a velocidade com o avanço real entre uma tela e outra
+  const last = reading.last;
+  if (last && last.id === state.id && last.chapter === state.chapter && !ttsActive()) {
+    const delta = offset - last.offset;
+    const minutes = (now - last.time) / 60000;
+    if (delta > 40 && minutes > 0.05 && minutes < 10) {
+      const rate = delta / minutes;
+      if (rate > 150 && rate < 4000) {
+        reading.speed = Math.round(reading.speed * 0.85 + rate * 0.15);
+        clearTimeout(reading.saveTimer);
+        reading.saveTimer = setTimeout(() => prefs.set('readingSpeed', reading.speed), 2000);
+      }
+    }
+  }
+  if (!last || last.id !== state.id || last.chapter !== state.chapter || offset !== last.offset) {
+    reading.last = { id: state.id, chapter: state.chapter, offset, time: now };
+  }
+
+  const leftChapter = Math.max(0, total - offset);
+  let leftBook = leftChapter;
+  for (let i = state.chapter + 1; i < state.book.spine.length; i++) leftBook += chapterLength(i);
+  const parts = [t('timeChapter', { time: formatDuration(leftChapter / reading.speed) })];
+  if (state.chapter < state.book.spine.length - 1) parts.push(t('timeBook', { time: formatDuration(leftBook / reading.speed) }));
+  el.textContent = parts.join(' · ');
+}
+
+function formatDuration(min) {
+  if (min < 1) return t('lessThanMin');
+  const m = Math.round(min);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
 }
 
 // ===== Utilidades =====

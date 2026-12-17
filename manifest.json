@@ -1,11 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Leitor EPUB",
-  "short_name": "Leitor EPUB",
-  "version": "1.0.0",
-  "description": "Leia livros EPUB no Chrome: temas, uma ou duas páginas, rolagem, marcadores, busca e notas de rodapé. Offline e sem coleta de dados.",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "1.1.0",
+  "default_locale": "en",
+  "description": "__MSG_extDescription__",
   "minimum_chrome_version": "105",
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'self' blob: data:"
   },
@@ -13,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Abrir Leitor EPUB",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
