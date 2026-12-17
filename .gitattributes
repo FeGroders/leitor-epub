@@ -1,0 +1,8 @@
+# Texto com fim de linha LF no repositório
+* text=auto eol=lf
+
+# Binários
+*.png binary
+*.jpg binary
+*.epub binary
+*.zip binary

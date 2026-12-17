@@ -1,0 +1,21 @@
+# Arquivos locais (não versionados)
+store/
+dist/
+*.zip
+*.crx
+*.pem
+
+# Configurações locais do Claude Code
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp

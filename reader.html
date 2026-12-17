@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leitor EPUB</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <!-- Barra superior -->
+  <header id="toolbar">
+    <div class="tb-group">
+      <button class="icon-btn" id="btn-library" title="Biblioteca (B)" aria-label="Biblioteca">
+        <svg viewBox="0 0 24 24"><path d="M4 19V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm6 0V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1zm6.3-13.6 2.9-.8a1 1 0 0 1 1.2.7l3.6 13.4a1 1 0 0 1-.7 1.2l-2.9.8a1 1 0 0 1-1.2-.7L15.6 6.6a1 1 0 0 1 .7-1.2z"/></svg>
+      </button>
+      <button class="icon-btn needs-book" id="btn-toc" title="Sumário (T)" aria-label="Sumário">
+        <svg viewBox="0 0 24 24"><path d="M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8z"/></svg>
+      </button>
+    </div>
+
+    <div id="book-title" class="needs-book"></div>
+
+    <div class="tb-group">
+      <div class="segmented needs-book" id="layout-switch" role="radiogroup" aria-label="Modo de leitura">
+        <button data-layout="single" title="Uma página (1)" aria-label="Uma página">
+          <svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="1.5"/></svg>
+        </button>
+        <button data-layout="double" title="Duas páginas (2)" aria-label="Duas páginas">
+          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="9.5" height="16" rx="1.5"/><rect x="12.5" y="4" width="9.5" height="16" rx="1.5"/></svg>
+        </button>
+        <button data-layout="scroll" title="Rolagem contínua (3)" aria-label="Rolagem contínua">
+          <svg viewBox="0 0 24 24"><rect x="6" y="1" width="12" height="9" rx="1.5"/><rect x="6" y="12" width="12" height="11" rx="1.5"/></svg>
+        </button>
+      </div>
+      <button class="icon-btn needs-book" id="btn-search" title="Buscar no livro (Ctrl+F)" aria-label="Buscar no livro">
+        <svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+      </button>
+      <button class="icon-btn needs-book" id="btn-bookmark" title="Marcar esta página (M)" aria-label="Marcar esta página" aria-pressed="false">
+        <svg class="bm-off" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1zm1 2v12.5l5-3 5 3V5z"/></svg>
+        <svg class="bm-on" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg>
+      </button>
+      <button class="icon-btn needs-book" id="btn-settings" title="Aparência (A)" aria-label="Aparência">
+        <svg viewBox="0 0 24 24"><path d="M3 19 8.5 5h2L16 19h-2.2l-1.4-3.8H6.6L5.2 19H3zm4.3-5.7h4.4L9.5 7.4zM17 19l2.6-7h1.7L24 19h-1.7l-.6-1.7h-2.6l-.6 1.7H17zm2.6-3.1h1.6l-.8-2.4z"/></svg>
+      </button>
+      <button class="icon-btn" id="btn-fullscreen" title="Tela cheia (F)" aria-label="Tela cheia">
+        <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Biblioteca / tela inicial -->
+  <section id="library" hidden>
+    <div class="library-inner">
+      <label id="dropzone" tabindex="0">
+        <input type="file" id="file-input" accept=".epub,application/epub+zip" hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 3 7 8h3v6h4V8h3zM5 18h14v2H5z"/></svg>
+        <strong>Abrir um livro EPUB</strong>
+        <span>Arraste o arquivo para cá ou clique para escolher</span>
+      </label>
+      <h2 id="recent-heading" hidden>Seus livros</h2>
+      <div id="book-grid"></div>
+    </div>
+  </section>
+
+  <!-- Leitor -->
+  <main id="viewer" hidden>
+    <div id="stage">
+      <div class="chapter-nav top" id="chapter-prev-bar"><button id="btn-chapter-prev">↑ Capítulo anterior</button></div>
+      <iframe id="frame" title="Conteúdo do livro"></iframe>
+      <div id="bookmark-ribbon" hidden></div>
+      <div class="chapter-nav bottom" id="chapter-next-bar"><button id="btn-chapter-next">Próximo capítulo ↓</button></div>
+    </div>
+    <button class="page-arrow prev" id="btn-prev" aria-label="Página anterior">
+      <svg viewBox="0 0 24 24"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg>
+    </button>
+    <button class="page-arrow next" id="btn-next" aria-label="Próxima página">
+      <svg viewBox="0 0 24 24"><path d="M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z"/></svg>
+    </button>
+    <div id="loading" hidden><div class="spinner"></div></div>
+  </main>
+
+  <footer id="statusbar" class="needs-book" hidden>
+    <span id="loc-chapter"></span>
+    <div id="progress" title="Clique para saltar"><div id="progress-fill"></div></div>
+    <span id="loc-page"></span>
+  </footer>
+
+  <!-- Sumário -->
+  <aside id="toc-panel" class="panel left" hidden>
+    <div class="panel-head">
+      <div>
+        <div id="toc-title"></div>
+        <div id="toc-author"></div>
+      </div>
+      <button class="icon-btn" data-close aria-label="Fechar">
+        <svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>
+      </button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="toc" class="active">Sumário</button>
+      <button role="tab" data-tab="bookmarks">Marcadores <span id="bm-count"></span></button>
+    </div>
+    <nav id="toc-list"></nav>
+    <div id="bookmark-list" hidden></div>
+  </aside>
+
+  <!-- Busca -->
+  <aside id="search-panel" class="panel right" hidden>
+    <div class="panel-head search-head">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+        <input id="search-input" type="search" placeholder="Buscar no livro" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="icon-btn" data-close aria-label="Fechar busca">
+        <svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z"/></svg>
+      </button>
+    </div>
+    <div id="search-status">Digite pelo menos 2 letras. Enter vai para o próximo resultado.</div>
+    <div id="search-results"></div>
+  </aside>
+
+  <!-- Aparência -->
+  <aside id="settings-panel" class="popover" hidden>
+    <div class="setting">
+      <div class="setting-label">Tema</div>
+      <div class="themes" id="theme-list"></div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Modo de leitura</div>
+      <div class="choice" data-setting="layout">
+        <button data-value="single">Uma página</button>
+        <button data-value="double">Duas páginas</button>
+        <button data-value="scroll">Rolagem</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Tamanho do texto</div>
+      <div class="stepper">
+        <button id="font-dec" aria-label="Diminuir">A−</button>
+        <span id="font-size-val">100%</span>
+        <button id="font-inc" aria-label="Aumentar">A+</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Fonte</div>
+      <div class="choice" data-setting="font">
+        <button data-value="original">Do livro</button>
+        <button data-value="serif" style="font-family: Georgia, serif">Serifada</button>
+        <button data-value="sans" style="font-family: system-ui, sans-serif">Sem serifa</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Espaçamento entre linhas</div>
+      <div class="choice" data-setting="lineHeight">
+        <button data-value="original">Do livro</button>
+        <button data-value="1.35">Compacto</button>
+        <button data-value="1.6">Normal</button>
+        <button data-value="1.9">Amplo</button>
+      </div>
+    </div>
+    <div class="setting">
+      <div class="setting-label">Margens</div>
+      <div class="choice" data-setting="margin">
+        <button data-value="narrow">Estreitas</button>
+        <button data-value="normal">Normais</button>
+        <button data-value="wide">Largas</button>
+      </div>
+    </div>
+    <div class="setting row">
+      <label class="toggle"><input type="checkbox" id="justify"> <span>Justificar texto</span></label>
+    </div>
+  </aside>
+
+  <!-- Nota de rodapé -->
+  <div id="note-popup" role="dialog" aria-label="Nota" hidden>
+    <div class="note-body"></div>
+    <div class="note-foot">
+      <span>Nota</span>
+      <div>
+        <button class="note-goto">Ir para a nota</button>
+        <button class="note-close" aria-label="Fechar nota">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="scrim" hidden></div>
+  <div id="toast" hidden></div>
+
+  <script type="module" src="js/reader.js"></script>
+</body>
+</html>
