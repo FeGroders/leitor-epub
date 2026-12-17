@@ -623,3 +623,29 @@ body.search-docked .panel.right { top: 48px; bottom: 34px; box-shadow: none; ani
 }
 #brand img { width: 26px; height: 26px; border-radius: 7px; }
 body.has-book #brand { display: none; }
+
+/* ===== Instalar o app (versão web) ===== */
+#install-box { margin: 18px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+#install-box .btn { height: 40px; padding: 0 18px; }
+#install-ios { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 420px; }
+
+/* ===== Celular ===== */
+html { -webkit-text-size-adjust: 100%; }
+@media (max-width: 640px) {
+  #toolbar { gap: 4px; padding: 0 4px; }
+  .tb-group { gap: 0; }
+  .icon-btn { width: 34px; height: 36px; }
+  #layout-switch, #btn-fullscreen, #book-title, .page-arrow { display: none !important; }
+  #toolbar > .tb-group:last-child { margin-left: auto; }
+  .lang-btn { padding: 0 6px; }
+  .lang-btn .chev { display: none; }
+  #brand { font-size: 16px; }
+  .popover { left: 8px; right: 8px; width: auto; top: 52px; }
+  #statusbar { gap: 8px; padding: 0 10px; }
+  #progress { flex: 1; }
+  #tts-bar { bottom: 42px; max-width: calc(100vw - 16px); }
+  #tts-bar #tts-voice-btn { max-width: 110px; }
+  .library-inner { padding: 20px 14px 40px; }
+  #book-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 16px; }
+  .lang-menu { right: -40px; }
+}

@@ -6,6 +6,7 @@
   <title>Libelia</title>
   <link rel="icon" href="icons/icon32.png">
   <link rel="stylesheet" href="reader.css">
+  <!-- build:web-head -->
 </head>
 <body>
   <!-- Barra superior -->
@@ -73,6 +74,12 @@
         <strong data-i18n="openBook"></strong>
         <span data-i18n="dropHint"></span>
       </label>
+      <div id="install-box" hidden>
+        <button class="btn primary" id="install-btn" hidden>
+          <svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg><span data-i18n="installApp"></span>
+        </button>
+        <p id="install-ios" data-i18n="installIos" hidden></p>
+      </div>
       <h2 id="recent-heading" data-i18n="yourBooks" hidden></h2>
       <div id="book-grid"></div>
     </div>
@@ -241,5 +248,6 @@
   <div id="toast" hidden></div>
 
   <script type="module" src="js/reader.js"></script>
+  <!-- build:web-body -->
 </body>
 </html>

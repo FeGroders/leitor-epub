@@ -113,6 +113,10 @@ async function init() {
   const id = decodeURIComponent(location.hash.slice(1));
   if (id && (await library.get(id))) openFromLibrary(id);
   else showLibrary();
+
+  // Ponto de integração para a versão web (abrir arquivos vindos do sistema)
+  window.libelia = { openFile, toast, t };
+  window.dispatchEvent(new Event('libelia:ready'));
 }
 
 function saveSettings() {
@@ -370,7 +374,8 @@ async function layout(opts = {}) {
   } else {
     stopObservingScrollHeight();
     const maxW = mode === 'double' ? DOUBLE_MAX_W : SINGLE_MAX_W;
-    const W = Math.floor(Math.min(vw - ARROW_SPACE * 2, maxW) / 2) * 2;
+    const side = vw < 640 ? 6 : ARROW_SPACE; // no celular as setas somem e a página usa a largura toda
+    const W = Math.floor(Math.min(vw - side * 2, maxW) / 2) * 2;
     const H = Math.max(200, vh - 24);
     state.W = W;
     state.H = H;
@@ -1564,6 +1569,22 @@ function attachFrameListeners(doc) {
   doc.addEventListener('keydown', onKey);
   doc.addEventListener('wheel', onWheel, { passive: false });
   attachHighlightFrame(doc);
+  // Deslizar o dedo para virar a página
+  let touch = null;
+  doc.addEventListener('touchstart', (e) => {
+    touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+  }, { passive: true });
+  doc.addEventListener('touchend', (e) => {
+    if (!touch || state.mode === 'scroll') { touch = null; return; }
+    const p = e.changedTouches[0];
+    const dx = p.clientX - touch.x;
+    const dy = p.clientY - touch.y;
+    const quick = Date.now() - touch.t < 800;
+    touch = null;
+    const sel = doc.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    if (quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next() : prev());
+  }, { passive: true });
   doc.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (a) {

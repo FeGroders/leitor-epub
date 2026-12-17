@@ -99,8 +99,12 @@ export function attachHighlightFrame(doc) {
     else hideNoteTip();
   });
   doc.addEventListener('mouseleave', hideNoteTip);
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  let touchTimer = null;
   doc.addEventListener('selectionchange', () => {
     const sel = doc.getSelection();
+    // No celular a seleção é feita com toque longo e alças: mostra a barra quando ela para de mudar
+    if (coarse && sel && !sel.isCollapsed) { clearTimeout(touchTimer); touchTimer = setTimeout(check, 450); }
     if (pop && pop.mode === 'new' && (!sel || sel.isCollapsed)) hideHlToolbar();
   });
 }
@@ -358,8 +362,11 @@ function show(bar) {
   const m = 8;
   let left = (sel.left + sel.right) / 2 - bw / 2;
   left = Math.max(m, Math.min(window.innerWidth - bw - m, left));
-  let top = sel.top - bh - 10;
-  if (top < 54) top = sel.bottom + 10;
+  // No celular o menu nativo de seleção aparece em cima: a barra vai para baixo do trecho
+  const below = matchMedia('(pointer: coarse)').matches;
+  let top = below ? sel.bottom + 14 : sel.top - bh - 10;
+  if (!below && top < 54) top = sel.bottom + 10;
+  if (below && top + bh > window.innerHeight - 8) top = sel.top - bh - 14;
   top = Math.max(m, Math.min(window.innerHeight - bh - m, top));
   bar.style.left = left + 'px';
   bar.style.top = top + 'px';
